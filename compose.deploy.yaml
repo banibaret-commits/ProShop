@@ -1,0 +1,28 @@
+services:
+  app:
+    build:
+      context: .
+    image: mern-shop:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MONGO_URI: ${MONGO_URI:?MONGO_URI is required}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
+    ports:
+      - "80:5000"
+    volumes:
+      - uploads:/var/data/uploads
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5000/api/config/paypal').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  uploads:

@@ -8,6 +8,7 @@ node_modules
 
 # testing
 /coverage
+/frontend/test-results/
 
 # production
 /build
@@ -24,6 +25,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 frontend/build
+docs-output
 uploads/*png
 uploads/*jpg
 
