@@ -181,7 +181,7 @@ jobs:
           username: ${{ secrets.EC2_USER_1 }}
           key: ${{ secrets.EC2_SSH_KEY_1 }}
           source: "deploy-package/*"
-          target: "/home/ubuntu/proshop"
+          target: "/home/ubuntu/MERN_Shop"
           strip_components: 1
 
       - name: Restart App on Student 1 EC2
@@ -191,10 +191,10 @@ jobs:
           username: ${{ secrets.EC2_USER_1 }}
           key: ${{ secrets.EC2_SSH_KEY_1 }}
           script: |
-            cd /home/ubuntu/proshop
+            cd /home/ubuntu/MERN_Shop
             rm -rf frontend/build
             mv frontend-build frontend/build
             npm install --omit=dev
-            pm2 restart all || pm2 start backend/server.js --name proshop
+            pm2 restart proshop
 
       # --- DUPLICATE THE TWO STEPS ABOVE FOR STUDENT 2 (using EC2_HOST_2, EC2_USER_2, EC2_SSH_KEY_2) ---
