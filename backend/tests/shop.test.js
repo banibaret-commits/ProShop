@@ -2,6 +2,7 @@ import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import http from 'node:http';
 import express from 'express';
+import cookieParser from 'cookie-parser';
 
 import primeMembershipRoutes from '../routes/primeMembershipRoutes.js';
 import {
@@ -16,7 +17,6 @@ describe('Prime Membership Feature - Automated Test Suite', () => {
   let server;
   let baseUrl;
 
-  // Store original Mongoose model methods so we can stub them cleanly without a DB
   const origFindOne = PrimeMembership.findOne;
   const origCreate = PrimeMembership.create;
   const origFindById = PrimeMembership.findById;
@@ -24,12 +24,12 @@ describe('Prime Membership Feature - Automated Test Suite', () => {
   before(async () => {
     const app = express();
     app.use(express.json());
+    app.use(cookieParser());
 
     // Mount the real Prime Membership routes (includes real protect/admin middleware)
     app.use('/api/prime', primeMembershipRoutes);
 
     // Mount lightweight test wrappers that inject a mock authenticated req.user
-    // so the real controller logic executes end-to-end without a live MongoDB server
     const mockAuthUser = (req, _res, next) => {
       req.user = { _id: '507f1f77bcf86cd799439011', name: 'Test User', isAdmin: false };
       next();
