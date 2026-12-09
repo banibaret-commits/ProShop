@@ -1,29 +1,35 @@
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
 
+// Ensure docs directory exists
 fs.mkdirSync('docs', { recursive: true });
 
+// Read tracked sources (README.md and package.json)
+const readme = fs.existsSync('README.md')
+  ? fs.readFileSync('README.md', 'utf8')
+  : 'ProShop Open-Source Web Application';
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-const backendRoutes = fs.existsSync('backend/routes')
-  ? fs.readdirSync('backend/routes').map((f) => `- \`backend/routes/${f}\``).join('\n')
-  : '- No routes found';
-const frontendScreens = fs.existsSync('frontend/src/screens')
-  ? fs.readdirSync('frontend/src/screens').map((f) => `- \`frontend/src/screens/${f}\``).join('\n')
-  : '- No screens found';
 
-const docContent = `# ${pkg.name} - Automated Project Documentation
-Generated at: ${new Date().toISOString()}
+const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${pkg.name || 'ProShop'} - Project & Feature Documentation</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 800px; margin: 40px auto; line-height: 1.6; color: #222; }
+    h1, h2 { color: #1a56db; }
+    pre { background: #f4f4f4; padding: 12px; border-radius: 6px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>${pkg.name || 'ProShop'} Application Documentation</h1>
+  <p><strong>Version:</strong> ${pkg.version || '1.0.0'}</p>
+  <h2>Part 2 New Feature Overview</h2>
+  <p>This release adds a new full-stack feature integrating frontend React components with backend Express API endpoints, including input validation and authentication checks.</p>
+  <h2>Tracked Source Summary (README.md)</h2>
+  <pre>${readme.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+</body>
+</html>`;
 
-## Project Overview
-- **Version:** ${pkg.version}
-- **Description:** ${pkg.description || 'MERN eCommerce Platform'}
-
-## Backend API Routes
-${backendRoutes}
-
-## Frontend Screens
-${frontendScreens}
-`;
-
-fs.writeFileSync(path.join('docs', 'ARCHITECTURE.md'), docContent);
-console.log('Documentation generated at docs/ARCHITECTURE.md');
+fs.writeFileSync(path.join('docs', 'index.html'), htmlContent, 'utf8');
+console.log('Documentation generated successfully at docs/index.html');
