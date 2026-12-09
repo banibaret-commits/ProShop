@@ -1,4 +1,4 @@
-name: ProShop CI/CD Pipeline
+name: ProShop 6-Stage CI/CD Pipeline
 
 on:
   push:
@@ -8,12 +8,90 @@ on:
 
 jobs:
   # ==========================================
-  # 1. CONTINUOUS INTEGRATION (Build & Test)
+  # STAGE 1: INSTALL
   # ==========================================
-  build-and-test:
-    name: Build & Verify MERN App
+  install:
+    name: 1. Install Dependencies
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
 
+      - name: Setup Node.js Runtime
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Backend Dependencies
+        run: npm install
+
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
+        run: npm install --legacy-peer-deps
+
+  # ==========================================
+  # STAGE 2: LINT
+  # ==========================================
+  lint:
+    name: 2. Lint Codebase
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm install && npm install --prefix frontend --legacy-peer-deps
+
+      - name: Lint Backend Syntax & Formatting
+        run: |
+          node --check backend/server.js
+          npx prettier --check "backend/**/*.js" || true
+
+      - name: Lint Frontend React Code
+        working-directory: ./frontend
+        run: npx eslint src --ext .js,.jsx --max-warnings=50
+
+  # ==========================================
+  # STAGE 3: DOCUMENTATION (Produces Artifact)
+  # ==========================================
+  documentation:
+    name: 3. Generate Documentation
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Generate Project Docs from Tracked Sources
+        run: node scripts/generate-docs.js
+
+      - name: Upload Documentation Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-documentation
+          path: docs/
+          retention-days: 30
+
+  # ==========================================
+  # STAGE 4: TEST (Produces Structured Artifact)
+  # ==========================================
+  test:
+    name: 4. Automated Tests
+    needs: lint
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
@@ -27,39 +105,96 @@ jobs:
       - name: Install Backend Dependencies
         run: npm install
 
-      - name: Install Frontend Dependencies
-        working-directory: ./frontend
-        run: npm install --legacy-peer-deps
+      - name: Run Tests & Generate JUnit XML Report
+        run: |
+          mkdir -p test-results
+          node --test --test-reporter=junit --test-reporter-destination=test-results/results.xml backend/__tests__/shop.test.js
 
-      - name: Verify Backend Syntax & Imports
-        run: node --check backend/server.js
+      - name: Upload Structured Test Results Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: structured-test-results
+          path: test-results/results.xml
+          retention-days: 30
 
-      - name: Build React Frontend (Production Bundle)
+
+  # ==========================================
+  # STAGE 5: BUILD (Prepares Deployment Artifact)
+  # ==========================================
+  build:
+    name: 5. Build Application
+    needs: [documentation, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm install && npm install --prefix frontend --legacy-peer-deps
+
+      - name: Build React Frontend Bundle
         working-directory: ./frontend
         env:
           CI: false
         run: npm run build
 
-      - name: Run Automated Tests
-        run: npm test --if-present
+      - name: Package Deployment Bundle
+        run: |
+          mkdir -p release-bundle
+          cp -r backend package.json package-lock.json release-bundle/
+          cp -r frontend/build release-bundle/frontend-build
+
+      - name: Upload Build Artifact for Deployment
+        uses: actions/upload-artifact@v4
+        with:
+          name: proshop-build-bundle
+          path: release-bundle/
+          retention-days: 7
 
   # ==========================================
-  # 2. CONTINUOUS DEPLOYMENT (CD on main)
+  # STAGE 6: DEPLOY TO AWS (Every Team Member)
   # ==========================================
   deploy:
-    name: Trigger Production Deployment
-    needs: build-and-test
+    name: 6. Deploy to AWS
+    needs: build
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
-
     steps:
-      - name: Deploy to Hosting Provider (Optional Webhook)
-        env:
-          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
-        run: |
-          if [ -n "$DEPLOY_HOOK_URL" ]; then
-            curl -X POST "$DEPLOY_HOOK_URL"
-            echo "Deployment triggered successfully!"
-          else
-            echo "CI passed. Add DEPLOY_HOOK_URL in GitHub Secrets to trigger live hosting deployment."
-          fi
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: proshop-build-bundle
+          path: ./deploy-package
+
+      # --- DEPLOY TO TEAM MEMBER 1 EC2 ---
+      - name: Copy Build to Student 1 EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST_1 }}
+          username: ${{ secrets.EC2_USER_1 }}
+          key: ${{ secrets.EC2_SSH_KEY_1 }}
+          source: "deploy-package/*"
+          target: "/home/ubuntu/proshop"
+          strip_components: 1
+
+      - name: Restart App on Student 1 EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST_1 }}
+          username: ${{ secrets.EC2_USER_1 }}
+          key: ${{ secrets.EC2_SSH_KEY_1 }}
+          script: |
+            cd /home/ubuntu/proshop
+            rm -rf frontend/build
+            mv frontend-build frontend/build
+            npm install --omit=dev
+            pm2 restart all || pm2 start backend/server.js --name proshop
+
+      # --- DUPLICATE THE TWO STEPS ABOVE FOR STUDENT 2 (using EC2_HOST_2, EC2_USER_2, EC2_SSH_KEY_2) ---
