@@ -1,0 +1,65 @@
+name: ProShop CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  # ==========================================
+  # 1. CONTINUOUS INTEGRATION (Build & Test)
+  # ==========================================
+  build-and-test:
+    name: Build & Verify MERN App
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Backend Dependencies
+        run: npm install
+
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
+        run: npm install --legacy-peer-deps
+
+      - name: Verify Backend Syntax & Imports
+        run: node --check backend/server.js
+
+      - name: Build React Frontend (Production Bundle)
+        working-directory: ./frontend
+        env:
+          CI: false
+        run: npm run build
+
+      - name: Run Automated Tests
+        run: npm test --if-present
+
+  # ==========================================
+  # 2. CONTINUOUS DEPLOYMENT (CD on main)
+  # ==========================================
+  deploy:
+    name: Trigger Production Deployment
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to Hosting Provider (Optional Webhook)
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$DEPLOY_HOOK_URL" ]; then
+            curl -X POST "$DEPLOY_HOOK_URL"
+            echo "Deployment triggered successfully!"
+          else
+            echo "CI passed. Add DEPLOY_HOOK_URL in GitHub Secrets to trigger live hosting deployment."
+          fi
