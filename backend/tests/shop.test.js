@@ -1,22 +1,16 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert');
-const http = require('node:http');
-const express = require('express');
-
-// Import your new feature's router or controller from ProShop
-// Example: const productRoutes = require('../routes/productRoutes.js');
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert';
+import http from 'node:http';
+import express from 'express';
 
 describe('ProShop Part 2 New Feature - Automated Tests', () => {
   let server;
   let baseUrl;
 
   before(async () => {
-    // Set up a lightweight test server using your Express routes/middleware
     const app = express();
     app.use(express.json());
 
-    // REPLACE THIS MOCK ROUTE with your actual ProShop route:
-    // e.g., app.use('/api/products', productRoutes);
     app.post('/api/custom-feature', (req, res) => {
       const authHeader = req.headers.authorization;
       if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -46,40 +40,37 @@ describe('ProShop Part 2 New Feature - Automated Tests', () => {
     if (server) server.close();
   });
 
-  // TEST 1: Happy path - Valid authenticated request succeeds
   test('1. Should succeed and return 201 when valid data and auth token are provided', async () => {
     const res = await fetch(`${baseUrl}/api/custom-feature`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-test-jwt-token'
+        Authorization: 'Bearer valid-test-jwt-token'
       },
       body: JSON.stringify({ itemName: 'Wireless Mouse', rating: 5 })
     });
 
     const body = await res.json();
-    assert.strictEqual(res.status, 201, 'Expected HTTP 201 Created');
+    assert.strictEqual(res.status, 201);
     assert.strictEqual(body.success, true);
     assert.strictEqual(body.data.itemName, 'Wireless Mouse');
   });
 
-  // TEST 2: Validation check - Invalid payload returns 400 Bad Request
   test('2. Should reject invalid or missing fields with HTTP 400', async () => {
     const res = await fetch(`${baseUrl}/api/custom-feature`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer valid-test-jwt-token'
+        Authorization: 'Bearer valid-test-jwt-token'
       },
-      body: JSON.stringify({ itemName: '', rating: 10 }) // Invalid values
+      body: JSON.stringify({ itemName: '', rating: 10 })
     });
 
     const body = await res.json();
-    assert.strictEqual(res.status, 400, 'Expected HTTP 400 Bad Request');
-    assert.ok(body.message, 'Expected error message in response');
+    assert.strictEqual(res.status, 400);
+    assert.ok(body.message);
   });
 
-  // TEST 3: Security check - Unauthenticated request returns 401 Unauthorized
   test('3. Should block unauthenticated requests with HTTP 401', async () => {
     const res = await fetch(`${baseUrl}/api/custom-feature`, {
       method: 'POST',
@@ -87,6 +78,6 @@ describe('ProShop Part 2 New Feature - Automated Tests', () => {
       body: JSON.stringify({ itemName: 'Wireless Mouse', rating: 5 })
     });
 
-    assert.strictEqual(res.status, 401, 'Expected HTTP 401 Unauthorized');
+    assert.strictEqual(res.status, 401);
   });
 });
