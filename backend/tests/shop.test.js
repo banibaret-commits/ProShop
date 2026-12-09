@@ -1,30 +1,49 @@
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import http from 'node:http';
 import express from 'express';
 
-describe('ProShop Part 2 New Feature - Automated Tests', () => {
+import primeMembershipRoutes from '../routes/primeMembershipRoutes.js';
+import {
+  createPrimeMembership,
+  updateMyPrimeMembership,
+  updatePrimeMembership,
+} from '../controllers/primeMembershipController.js';
+import PrimeMembership from '../models/primeMembershipModel.js';
+import { errorHandler } from '../middleware/errorMiddleware.js';
+
+describe('Prime Membership Feature - Automated Test Suite', () => {
   let server;
   let baseUrl;
+
+  // Store original Mongoose model methods so we can stub them cleanly without a DB
+  const origFindOne = PrimeMembership.findOne;
+  const origCreate = PrimeMembership.create;
+  const origFindById = PrimeMembership.findById;
 
   before(async () => {
     const app = express();
     app.use(express.json());
 
-    app.post('/api/custom-feature', (req, res) => {
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ message: 'Not authorized, no token' });
-      }
-      const { itemName, rating } = req.body;
-      if (!itemName || typeof rating !== 'number' || rating < 1 || rating > 5) {
-        return res.status(400).json({ message: 'Invalid feature input data' });
-      }
-      return res.status(201).json({
-        success: true,
-        data: { itemName, rating }
-      });
-    });
+    // Mount the real Prime Membership routes (includes real protect/admin middleware)
+    app.use('/api/prime', primeMembershipRoutes);
+
+    // Mount lightweight test wrappers that inject a mock authenticated req.user
+    // so the real controller logic executes end-to-end without a live MongoDB server
+    const mockAuthUser = (req, _res, next) => {
+      req.user = { _id: '507f1f77bcf86cd799439011', name: 'Test User', isAdmin: false };
+      next();
+    };
+    const mockAdminUser = (req, _res, next) => {
+      req.user = { _id: '507f1f77bcf86cd799439099', name: 'Admin User', isAdmin: true };
+      next();
+    };
+
+    app.post('/test/prime', mockAuthUser, createPrimeMembership);
+    app.put('/test/prime/me', mockAuthUser, updateMyPrimeMembership);
+    app.put('/test/prime/:id', mockAdminUser, updatePrimeMembership);
+
+    app.use(errorHandler);
 
     await new Promise((resolve) => {
       server = http.createServer(app);
@@ -36,48 +55,82 @@ describe('ProShop Part 2 New Feature - Automated Tests', () => {
     });
   });
 
+  beforeEach(() => {
+    PrimeMembership.findOne = origFindOne;
+    PrimeMembership.create = origCreate;
+    PrimeMembership.findById = origFindById;
+  });
+
   after(() => {
+    PrimeMembership.findOne = origFindOne;
+    PrimeMembership.create = origCreate;
+    PrimeMembership.findById = origFindById;
     if (server) server.close();
   });
 
-  test('1. Should succeed and return 201 when valid data and auth token are provided', async () => {
-    const res = await fetch(`${baseUrl}/api/custom-feature`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer valid-test-jwt-token'
-      },
-      body: JSON.stringify({ itemName: 'Wireless Mouse', rating: 5 })
+  // TEST 1: Customer creates a new Prime membership request
+  test('1. createPrimeMembership - creates a pending request and returns 201', async () => {
+    PrimeMembership.findOne = async () => null;
+    PrimeMembership.create = async (payload) => ({
+      _id: 'prime123',
+      ...payload,
+      status: 'pending',
     });
 
-    const body = await res.json();
-    assert.strictEqual(res.status, 201);
-    assert.strictEqual(body.success, true);
-    assert.strictEqual(body.data.itemName, 'Wireless Mouse');
-  });
-
-  test('2. Should reject invalid or missing fields with HTTP 400', async () => {
-    const res = await fetch(`${baseUrl}/api/custom-feature`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer valid-test-jwt-token'
-      },
-      body: JSON.stringify({ itemName: '', rating: 10 })
-    });
-
-    const body = await res.json();
-    assert.strictEqual(res.status, 400);
-    assert.ok(body.message);
-  });
-
-  test('3. Should block unauthenticated requests with HTTP 401', async () => {
-    const res = await fetch(`${baseUrl}/api/custom-feature`, {
+    const res = await fetch(`${baseUrl}/test/prime`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ itemName: 'Wireless Mouse', rating: 5 })
+      body: JSON.stringify({ requestMessage: 'Please approve my Prime account' }),
     });
 
+    const data = await res.json();
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(data.status, 'pending');
+    assert.strictEqual(data.requestMessage, 'Please approve my Prime account');
+  });
+
+  // TEST 2: Duplicate Prime membership request is rejected with 400
+  test('2. createPrimeMembership - rejects duplicate membership request with 400', async () => {
+    PrimeMembership.findOne = async () => ({
+      _id: 'prime123',
+      user: '507f1f77bcf86cd799439011',
+      status: 'pending',
+    });
+
+    const res = await fetch(`${baseUrl}/test/prime`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestMessage: 'Duplicate request' }),
+    });
+
+    const data = await res.json();
+    assert.strictEqual(res.status, 400);
+    assert.match(data.message, /already have a Prime membership record/i);
+  });
+
+  // TEST 3: Customer cannot edit a membership that is no longer pending
+  test('3. updateMyPrimeMembership - rejects updating an active (non-pending) membership with 400', async () => {
+    PrimeMembership.findOne = async () => ({
+      _id: 'prime123',
+      user: '507f1f77bcf86cd799439011',
+      status: 'active',
+      requestMessage: 'Original message',
+    });
+
+    const res = await fetch(`${baseUrl}/test/prime/me`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestMessage: 'Trying to edit active membership' }),
+    });
+
+    const data = await res.json();
+    assert.strictEqual(res.status, 400);
+    assert.match(data.message, /Only pending requests can be updated/i);
+  });
+
+  // TEST 4: Real route protection blocks unauthenticated requests to /api/prime/me
+  test('4. GET /api/prime/me - blocks unauthenticated user with 401', async () => {
+    const res = await fetch(`${baseUrl}/api/prime/me`);
     assert.strictEqual(res.status, 401);
   });
 });
